@@ -11,7 +11,7 @@ These are not one-line prompt snippets. Each skill is a **workflow package** —
 | Area | Path | Focus |
 |------|------|--------|
 | **Marketing** | [`marketing/`](marketing/) | SEO, content strategy, AI-search (GEO), campaign and research workflows |
-| **Product development** | [`product-dev/`](product-dev/) | Product discovery, specs, launch — *skills coming soon* |
+| **Product development** | [`product-dev/`](product-dev/) | Changelog and release-note workflows |
 | **Utilities** | [`utilities/`](utilities/) | Meta-skills for authoring and packaging skills in this repo |
 
 Skills are built for **Cursor** (or any agent runtime that supports the [Agent Skills](https://cursor.com/docs/skills) standard + optional MCP). Install once globally, per project, or reference from this repo.
@@ -54,7 +54,11 @@ See [`utilities/README.md`](utilities/README.md).
 
 ## Product development skills
 
-Nothing published here yet. The `product-dev/` directory is reserved for discovery, positioning, spec, and launch workflows.
+| Skill | Description |
+|-------|-------------|
+| [Keep a Changelog](product-dev/skills/keep-a-changelog/) | Keep a Changelog 2.0 file, Unreleased notes as work lands, GitHub release notes, and an optional WordPress `readme.txt` slice (v1.0.0) |
+
+See [`product-dev/README.md`](product-dev/README.md).
 
 ---
 
@@ -165,6 +169,9 @@ skills/
 │   ├── write-a-skill/
 │   └── web-scrape-to-md/
 └── product-dev/
+    ├── README.md
+    └── skills/
+        └── keep-a-changelog/
 ```
 
 ---
