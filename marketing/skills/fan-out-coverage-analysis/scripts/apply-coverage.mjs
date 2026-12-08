@@ -15,7 +15,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { sortGapsForHandoff, buildActionableGaps } from "./actionable-gaps.mjs";
 import { computeClusterCoverage, refreshClusterCanonicals } from "./intent-clusters.mjs";
-import { normalizeKeyword } from "./fanout-shared.mjs";
+import { keywordMatchKey, normalizeKeyword } from "./fanout-shared.mjs";
 import { salientTokens } from "./normalize-fanout.mjs";
 import { YEAR_TOKEN_PATTERN } from "./fanout-modifiers.mjs";
 
@@ -100,22 +100,38 @@ export function parseRankedRows(data) {
 
 /**
  * @param {Array<{ keyword: string, rank_group: number | null, url: string | null }>} rows
+ * @param {(keyword: string) => string} [keyFn] index key; defaults to the normalized keyword
  */
-export function buildRankIndex(rows) {
+export function buildRankIndex(rows, keyFn = (keyword) => keyword) {
   const index = new Map();
   for (const row of rows) {
-    const existing = index.get(row.keyword);
+    const key = keyFn(row.keyword);
+    if (!key) {
+      continue;
+    }
+    const existing = index.get(key);
     if (!existing) {
-      index.set(row.keyword, row);
+      index.set(key, row);
       continue;
     }
     const existingRank = existing.rank_group ?? Number.POSITIVE_INFINITY;
     const nextRank = row.rank_group ?? Number.POSITIVE_INFINITY;
     if (nextRank < existingRank) {
-      index.set(row.keyword, row);
+      index.set(key, row);
     }
   }
   return index;
+}
+
+/**
+ * Exact keyword first; then the same words in any order or plural form.
+ */
+export function findRankMatch(keyword, rankIndex, looseRankIndex) {
+  const exact = rankIndex.get(normalizeKeyword(keyword));
+  if (exact) {
+    return exact;
+  }
+  return looseRankIndex?.get(keywordMatchKey(keyword)) ?? null;
 }
 
 function keywordsMatch(a, b) {
@@ -352,7 +368,9 @@ export function applyCoverageToHandoff(handoff, rankedData) {
   const anchorUrl = handoff.inputs?.anchor_url ?? null;
   const anchorNorm = normalizeUrl(anchorUrl);
   const anchorRank = handoff.serp_context?.anchor_serp_rank ?? null;
-  const rankIndex = buildRankIndex(parseRankedRows(rankedData));
+  const rankedRows = parseRankedRows(rankedData);
+  const rankIndex = buildRankIndex(rankedRows);
+  const looseRankIndex = buildRankIndex(rankedRows, keywordMatchKey);
   const encyclopedia = isEncyclopediaProfile(handoff);
 
   let hubCount = 0;
@@ -363,13 +381,16 @@ export function applyCoverageToHandoff(handoff, rankedData) {
 
   const subQueries = (handoff.sub_queries ?? []).map((row) => {
     const next = { ...row };
-    const match = rankIndex.get(normalizeKeyword(row.keyword));
+    const match = findRankMatch(row.keyword, rankIndex, looseRankIndex);
 
     if (match?.url) {
       const urlNorm = normalizeUrl(match.url);
       const rankGroup = match.rank_group;
       next.covering_url = match.url;
       next.rank_group = rankGroup;
+      if (match.keyword !== normalizeKeyword(row.keyword)) {
+        next.matched_keyword = match.keyword;
+      }
 
       if (rankGroup != null && rankGroup > 20) {
         next.status = "broken_spoke";

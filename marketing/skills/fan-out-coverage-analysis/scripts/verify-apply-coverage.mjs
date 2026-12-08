@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Regression checks for apply-coverage.mjs (C1–C8).
+ * Regression checks for apply-coverage.mjs (C1–C26).
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -27,6 +27,16 @@ const seedSynonymApplied = applyCoverageToHandoff(
   seedSynonymFixture.handoff,
   seedSynonymFixture.ranked
 );
+
+const normalizedFixture = loadJson("normalized-match.fixture.json");
+const normalizedApplied = applyCoverageToHandoff(
+  normalizedFixture.handoff,
+  normalizedFixture.ranked
+);
+
+function normalizedRow(keyword) {
+  return normalizedApplied.sub_queries.find((item) => item.keyword === keyword);
+}
 
 function row(keyword) {
   return applied.sub_queries.find((item) => item.keyword.toLowerCase() === keyword.toLowerCase());
@@ -253,6 +263,53 @@ checks.push({
     );
   },
   detail: "apply-coverage sets gaps_shortlist_count and gaps_row_total on handoff"
+});
+
+checks.push({
+  id: "C23",
+  pass: () => {
+    const seedRow = normalizedRow("backup plugin wordpress");
+    return (
+      seedRow?.status === normalizedFixture.expected.seed_status &&
+      seedRow?.rank_group === 7 &&
+      seedRow?.matched_keyword === normalizedFixture.expected.seed_matched_keyword
+    );
+  },
+  detail: "reordered + pluralized ranked keyword covers the seed (matched_keyword recorded)"
+});
+
+checks.push({
+  id: "C24",
+  pass: () => {
+    const brandRow = normalizedRow("acme backups wordpress plugin");
+    return (
+      brandRow?.status === normalizedFixture.expected.brand_status &&
+      brandRow?.matched_keyword === normalizedFixture.expected.brand_matched_keyword
+    );
+  },
+  detail: "brand wording differing only by plural and order is covered, not a gap"
+});
+
+checks.push({
+  id: "C25",
+  pass: () => {
+    const freeRow = normalizedRow("free backup plugin wordpress");
+    return (
+      freeRow?.covering_url === normalizedFixture.expected.exact_wins_url &&
+      freeRow?.rank_group === 15 &&
+      freeRow?.matched_keyword === undefined
+    );
+  },
+  detail: "exact ranked keyword wins over a better-ranked reordered wording"
+});
+
+checks.push({
+  id: "C26",
+  pass: () => {
+    const gapRow = normalizedRow(normalizedFixture.expected.true_gap);
+    return gapRow?.status === "gap" && !gapRow.matched_keyword;
+  },
+  detail: "partial word overlap stays a gap (no subset matching)"
 });
 
 let failed = 0;

@@ -1,0 +1,80 @@
+{
+  "seed": "backup plugin wordpress",
+  "limitations": [
+    "Hand-computed: Labs ranked_keywords lists reordered or pluralized wordings of three sub-queries; apply-coverage should credit them instead of marking gaps.",
+    "free backup plugin wordpress has both an exact row (rank 15) and a reordered row (rank 9); the exact row wins."
+  ],
+  "expected": {
+    "seed_status": "hub",
+    "seed_matched_keyword": "backup plugins wordpress",
+    "brand_status": "hub",
+    "brand_matched_keyword": "acme backup wordpress plugin",
+    "exact_wins_url": "https://example.com/free-guide/",
+    "true_gap": "how to restore a backup example"
+  },
+  "handoff": {
+    "handoff_version": "1.2",
+    "skill": "fan-out-coverage-analysis",
+    "skill_version": "2.12.0",
+    "mode": "domain_coverage",
+    "inputs": {
+      "primary_keyword": "backup plugin wordpress",
+      "domain": "example.com",
+      "anchor_url": "https://example.com/",
+      "intent_lane": "tool_discovery"
+    },
+    "serp_context": {
+      "people_also_ask": [],
+      "related_searches": ["free backup plugin wordpress"]
+    },
+    "sub_queries": [
+      {
+        "keyword": "backup plugin wordpress",
+        "search_volume": 880,
+        "dimension": "core_variant",
+        "relevance_tier": "core",
+        "priority": "high",
+        "source": ["related"]
+      },
+      {
+        "keyword": "acme backups wordpress plugin",
+        "search_volume": 90,
+        "dimension": "core_variant",
+        "relevance_tier": "core",
+        "priority": "high",
+        "source": ["suggestions"]
+      },
+      {
+        "keyword": "free backup plugin wordpress",
+        "search_volume": 110,
+        "dimension": "core_variant",
+        "relevance_tier": "serp_native",
+        "priority": "high",
+        "source": ["serp_related"]
+      },
+      {
+        "keyword": "how to restore a backup example",
+        "search_volume": 40,
+        "dimension": "question",
+        "relevance_tier": "core",
+        "priority": "high",
+        "source": ["related"]
+      }
+    ],
+    "priority_sub_queries": [
+      { "keyword": "backup plugin wordpress", "priority": "high", "relevance_tier": "core" },
+      { "keyword": "acme backups wordpress plugin", "priority": "high", "relevance_tier": "core" },
+      { "keyword": "free backup plugin wordpress", "priority": "high", "relevance_tier": "serp_native" },
+      { "keyword": "how to restore a backup example", "priority": "high", "relevance_tier": "core" }
+    ]
+  },
+  "ranked": {
+    "items": [
+      { "keyword": "backup plugins wordpress", "rank_group": 7, "url": "https://example.com/" },
+      { "keyword": "acme backup wordpress plugin", "rank_group": 1, "url": "https://example.com/" },
+      { "keyword": "free backup plugin wordpress", "rank_group": 15, "url": "https://example.com/free-guide/" },
+      { "keyword": "wordpress backup plugin free", "rank_group": 9, "url": "https://example.com/free/" },
+      { "keyword": "restore backup", "rank_group": 3, "url": "https://example.com/docs/restore/" }
+    ]
+  }
+}
