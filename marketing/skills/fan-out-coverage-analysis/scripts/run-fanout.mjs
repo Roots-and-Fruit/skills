@@ -27,7 +27,7 @@ import { normalizeHandoffSerpContext, normalizeIntentSplit } from "./serp-contex
 import { applyPriorityPipeline } from "./apply-priority.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SKILL_VERSION = "2.12.0";
+const SKILL_VERSION = "2.13.0";
 
 function parseArgs(argv) {
   const opts = {
@@ -129,7 +129,9 @@ async function main() {
     lane: opts.lane,
     seed: opts.seed,
     intents,
-    serpContext
+    serpContext,
+    domain: handoff.inputs?.domain ?? null,
+    brandAliases: handoff.inputs?.brand_aliases ?? []
   });
 
   const domain = handoff.inputs?.domain ?? "";
@@ -170,8 +172,13 @@ async function main() {
   }
 
   if (opts.writeReports) {
+    const defaultReportDir = opts.outputDir
+      ? path.resolve(opts.outputDir)
+      : opts.output
+        ? path.dirname(path.resolve(opts.output))
+        : undefined;
     const { summaryMarkdown, detailPath } = writeFanoutReports(handoff, {
-      outputDir: opts.outputDir ? path.resolve(opts.outputDir) : undefined
+      outputDir: defaultReportDir
     });
     console.error(`Detail report: ${detailPath}`);
     console.log(summaryMarkdown);

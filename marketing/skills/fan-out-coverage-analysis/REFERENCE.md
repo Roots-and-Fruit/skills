@@ -18,7 +18,7 @@ API contracts, SERP lane rules, relevance gates, handoff schema v1.1, and filter
 | Intent batch | `dataforseo_labs_search_intent` |
 | Coverage (primary) | `dataforseo_labs_google_ranked_keywords` |
 | Competitors | `dataforseo_labs_google_serp_competitors` |
-| LLM visibility (optional) | `ai_opt_llm_ment_search`, `ai_opt_llm_ment_top_pages` |
+| LLM visibility (optional) | `ai_opt_llm_ment_search`, `ai_opt_llm_ment_top_pages` (expensive ~$0.07–0.09/call and often sparse/noisy on niche seeds — keep optional) |
 
 **Do not use** `dataforseo_labs_google_relevant_pages` for per-keyword coverage.
 
@@ -286,7 +286,7 @@ Set `handoff_version: "1.2"`. v1.1 fields remain valid; v1.2 adds intent-cluster
 {
   "handoff_version": "1.2",
   "skill": "fan-out-coverage-analysis",
-  "skill_version": "2.12.0",
+  "skill_version": "2.13.0",
   "mode": "keyword_only | domain_coverage",
   "generated_at": "ISO 8601",
   "limitations": ["string"]
@@ -476,13 +476,14 @@ node scripts/ingest-mcp-export.mjs \
   --serp raw-serp.json \
   --labs related-raw.json:related \
   --labs suggestions-raw.json:suggestions \
+  --intent intent-raw.json \
   -o merged.json \
   --intent-out intents.json
 ```
 
-Flattens raw DataForSEO MCP task JSON (`tasks[0].result[0].items`) into merge input. Reads `keyword_data.keyword`, `keyword_info.search_volume`, and optional `search_intent_info.main_intent`. Prefer this over hand-flattening MCP responses.
+Flattens raw DataForSEO MCP task JSON (`tasks[0].result[0].items`) into merge input. Reads `keyword_data.keyword`, `keyword_info.search_volume`, and optional `search_intent_info.main_intent`. Prefer this over hand-flattening MCP responses. Fails fast if a raw SERP export is unusable (empty organic results, `google.com` dominating organic domains, or `/goto`/`/url?` redirect wrappers).
 
-Pass `--intent-out` to produce the JSON map for `apply-priority.mjs --intent-file`.
+Pass `--intent` + `--intent-out` to extract a separate `search_intent` export into the JSON map for `apply-priority.mjs --intent-file`.
 
 ## apply-coverage.mjs
 
@@ -490,7 +491,7 @@ Pass `--intent-out` to produce the JSON map for `apply-priority.mjs --intent-fil
 node scripts/apply-coverage.mjs handoff-partial.json ranked.json -o handoff.json
 ```
 
-Maps `ranked_keywords` export to `status`, `covering_url`, `rank_group`, `coverage_summary`, `gaps[]`, and `hub_spoke_map[]`. Matching tries the exact keyword first, then the same words in any order or plural form (`keywordMatchKey()`), so `membership plugins wordpress` in Labs covers the `wordpress membership plugin` sub-query; the Labs wording is recorded as `matched_keyword` on the row. Sets `hub_serp_only` for seed matches and branded `on_seed_serp` + `serp_related` rows when `anchor_serp_rank` is known. `gaps[]` shortlist: all **high** rows first, then medium (cap 12).
+Maps `ranked_keywords` export to `status`, `covering_url`, `rank_group`, `coverage_summary`, `gaps[]`, and `hub_spoke_map[]`. Matching tries the exact keyword first, then the same salient words in any order, stopword, plural, or user-supplied `inputs.brand_aliases` form (`keywordMatchKey()`), recording the Labs wording as `matched_keyword` on the row. Sets `hub_serp_only` only for seed synonyms and non-modifier branded `on_seed_serp` + `serp_related` rows when `anchor_serp_rank` is known. `gaps[]` shortlist: all **high** rows first, then medium (cap 12).
 
 ## run-fanout.mjs
 
@@ -506,7 +507,7 @@ node scripts/run-fanout.mjs \
   --write-reports
 ```
 
-Chains normalize → apply-priority → apply-coverage (when `--ranked-file` + domain mode) → handoff merge → optional `writeFanoutReports()`. See `LAYPERSON-OUTPUT.md`.
+Chains normalize → apply-priority → apply-coverage (when `--ranked-file` + domain mode) → handoff merge → optional `writeFanoutReports()`. When `--write-reports` is used with `--output` and no `--output-dir`, the detail report is written next to `--output` (not into the skill's own `reports/` folder). See `LAYPERSON-OUTPUT.md`.
 
 ## build-layperson-summary.mjs
 

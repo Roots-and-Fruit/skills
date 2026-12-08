@@ -85,12 +85,53 @@ function loadJson(name) {
         return freeRow?.relevance_tier === mixedFreeItems.expected.free_row_tier;
       },
       detail: "commercial free modifier is facet_drift on mixed SERP"
+    },
+    {
+      id: "PA9",
+      pass: async () => {
+        const items = [
+          { keyword: "Is WordPress still worth it in 2026?", search_volume: 0, source: "serp_paa" },
+          { keyword: "What is the best free plugin for WordPress?", search_volume: 0, source: "serp_paa" },
+          { keyword: "What is the best backup plugin for WordPress?", search_volume: 0, source: "serp_paa" },
+          { keyword: "wps hide login plugin for wordpress", search_volume: 210, source: "ideas" },
+          { keyword: "best backup plugin wordpress", search_volume: 140, source: "related" }
+        ];
+        const out = await normalizeFanoutItems(items, "backup plugin wordpress", "tool_discovery", "mixed");
+        const keys = new Set(out.map((r) => r.keyword.toLowerCase()));
+        return (
+          !keys.has("is wordpress still worth it in 2026?") &&
+          !keys.has("what is the best free plugin for wordpress?") &&
+          !keys.has("wps hide login plugin for wordpress") &&
+          keys.has("what is the best backup plugin for wordpress?") &&
+          keys.has("best backup plugin wordpress")
+        );
+      },
+      detail: "generic-head-only PAAs and ideas rejected on 3-token topic+platform seed"
+    },
+    {
+      id: "PA10",
+      pass: async () => {
+        const items = [];
+        for (let i = 0; i < 20; i += 1) {
+          items.push({ keyword: `backup plugin wordpress v${i}`, search_volume: 100 - i, source: "related" });
+        }
+        items.push({ keyword: "best backup plugin wordpress", search_volume: 500, source: "related" });
+        items.push({ keyword: "wordpress best backup plugin", search_volume: 490, source: "related" });
+        items.push({ keyword: "best wordpress backup plugins", search_volume: 480, source: "related" });
+        for (let j = 0; j < 15; j += 1) {
+          items.push({ keyword: `backup plugin wordpress feature${j}`, search_volume: 60 - j, source: "related" });
+        }
+        const out = await normalizeFanoutItems(items, "backup plugin wordpress", "tool_discovery", "single");
+        const bestClusterRows = out.filter((r) => r.intent_cluster_id === "seed_adjacent:best");
+        return out.length === 30 && bestClusterRows.length === 1;
+      },
+      detail: "clusters collapse before 30-row cap so word-order variants do not eat budget"
     }
   ];
 
   let failed = 0;
   for (const check of checks) {
-    const pass = check.pass();
+    const pass = await Promise.resolve(check.pass());
     console.log(`${pass ? "PASS" : "FAIL"} ${check.id}: ${check.detail}`);
     if (!pass) {
       failed += 1;

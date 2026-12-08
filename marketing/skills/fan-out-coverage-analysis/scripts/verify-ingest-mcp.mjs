@@ -112,6 +112,58 @@ checks.push({
   detail: "nested Labs related_keywords flattened one level into items"
 });
 
+checks.push({
+  id: "I10",
+  pass: () => {
+    const brokenSerp = {
+      tasks: [
+        {
+          result: [
+            {
+              items: [
+                { type: "organic", domain: "google.com", url: "https://www.google.com/goto?q=1" },
+                { type: "organic", domain: "google.com", url: "https://www.google.com/goto?q=2" },
+                { type: "organic", domain: "google.com", url: "https://www.google.com/goto?q=3" }
+              ]
+            }
+          ]
+        }
+      ]
+    };
+    try {
+      ingestMcpExports({ serpData: brokenSerp });
+      return false;
+    } catch (error) {
+      return /Unusable SERP export/i.test(error.message);
+    }
+  },
+  detail: "broken SERP with google.com /goto redirect wrappers fails fast"
+});
+
+checks.push({
+  id: "I11",
+  pass: () => {
+    const singleDomainBrandSerp = {
+      tasks: [
+        {
+          result: [
+            {
+              items: [
+                { type: "organic", domain: "example.com", url: "https://example.com/" },
+                { type: "organic", domain: "example.com", url: "https://example.com/docs" },
+                { type: "people_also_ask", items: [{ title: "What is example?" }] }
+              ]
+            }
+          ]
+        }
+      ]
+    };
+    const { serp } = ingestMcpExports({ serpData: singleDomainBrandSerp });
+    return serp?.people_also_ask?.length === 1;
+  },
+  detail: "legitimate single-domain brand SERP passes SERP health check"
+});
+
 let failed = 0;
 for (const check of checks) {
   const pass = check.pass();

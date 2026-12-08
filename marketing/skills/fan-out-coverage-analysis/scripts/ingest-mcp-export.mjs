@@ -21,6 +21,7 @@ function parseArgs(argv) {
   const opts = {
     serp: null,
     labs: [],
+    intent: null,
     output: null,
     intentOut: null
   };
@@ -31,6 +32,8 @@ function parseArgs(argv) {
       opts.serp = argv[++i] ?? null;
     } else if (arg === "--labs") {
       opts.labs.push(argv[++i] ?? "");
+    } else if (arg === "--intent") {
+      opts.intent = argv[++i] ?? null;
     } else if (arg === "-o" || arg === "--output") {
       opts.output = argv[++i] ?? null;
     } else if (arg === "--intent-out") {
@@ -75,9 +78,59 @@ function readQuestion(value) {
 }
 
 /**
+ * Fail fast when a raw SERP export is broken (Google redirect wrappers, all google.com
+ * domains, or empty organic results with no fan-out blocks).
+ * @param {unknown} data
+ */
+export function validateSerpHealth(data) {
+  if (!data || typeof data !== "object") {
+    return;
+  }
+  if (data.people_also_ask || data.related_searches) {
+    return;
+  }
+  const items = extractTaskItems(data);
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new Error("Unusable SERP export: items array is empty.");
+  }
+
+  const organic = items.filter((item) => item?.type === "organic");
+  const hasFanout = items.some(
+    (item) => item?.type === "people_also_ask" || item?.type === "related_searches"
+  );
+
+  if (organic.length === 0 && !hasFanout) {
+    throw new Error("Unusable SERP export: no organic results or fan-out blocks found.");
+  }
+
+  if (organic.length > 0) {
+    const googleDomainCount = organic.filter((item) => {
+      const domain = String(item.domain ?? "").toLowerCase().replace(/^www\./, "");
+      return domain === "google.com" || domain.startsWith("google.");
+    }).length;
+    const redirectCount = organic.filter((item) => {
+      const url = String(item.url ?? "").toLowerCase();
+      return /google\.[^/]+\/(goto|url\?)/i.test(url) || url.startsWith("/goto");
+    }).length;
+
+    if (redirectCount / organic.length >= 0.5) {
+      throw new Error(
+        `Unusable SERP export: ${redirectCount}/${organic.length} organic URLs are redirect wrappers (/goto or /url?). Re-fetch SERP from a clean provider.`
+      );
+    }
+    if (googleDomainCount / organic.length >= 0.7) {
+      throw new Error(
+        `Unusable SERP export: ${googleDomainCount}/${organic.length} organic results have google.com as domain. Re-fetch SERP from a clean provider.`
+      );
+    }
+  }
+}
+
+/**
  * @param {unknown} data — raw MCP SERP export or flat { people_also_ask, related_searches }
  */
 export function extractSerpSeed(data) {
+  validateSerpHealth(data);
   if (data.people_also_ask || data.related_searches) {
     return {
       people_also_ask: (data.people_also_ask ?? []).map(readQuestion).filter(Boolean),
@@ -248,9 +301,9 @@ export function ingestMcpExports(input) {
 function main() {
   const opts = parseArgs(process.argv);
 
-  if (!opts.serp && opts.labs.length === 0) {
+  if (!opts.serp && opts.labs.length === 0 && !opts.intent) {
     console.error(
-      "Usage: node scripts/ingest-mcp-export.mjs --serp raw.json [--labs file.json:related] -o merged.json [--intent-out intents.json]"
+      "Usage: node scripts/ingest-mcp-export.mjs --serp raw.json [--labs file.json:related] [--intent intent-raw.json] -o merged.json [--intent-out intents.json]"
     );
     process.exit(2);
   }
@@ -260,14 +313,15 @@ function main() {
     const { filePath, source } = parseLabsArg(arg);
     return { data: loadJson(filePath), source };
   });
+  const intentData = opts.intent ? loadJson(opts.intent) : null;
 
-  const { merged, intents } = ingestMcpExports({ serpData, labsFiles });
+  const { merged, intents } = ingestMcpExports({ serpData, labsFiles, intentData });
   const mergedText = `${JSON.stringify(merged, null, 2)}\n`;
 
   if (opts.output) {
     writeFileSync(path.resolve(opts.output), mergedText, "utf8");
     console.error(`Wrote ${merged.items.length} merged items to ${opts.output}`);
-  } else {
+  } else if (!opts.intentOut) {
     process.stdout.write(mergedText);
   }
 

@@ -312,6 +312,43 @@ checks.push({
   detail: "partial word overlap stays a gap (no subset matching)"
 });
 
+checks.push({
+  id: "C27",
+  pass: () => {
+    const handoff = {
+      mode: "domain_coverage",
+      inputs: {
+        primary_keyword: "backup plugin wordpress",
+        domain: "example.com",
+        anchor_url: "https://example.com/",
+        brand_aliases: ["acme pro", "apb"]
+      },
+      serp_context: { anchor_serp_rank: 5 },
+      sub_queries: [
+        { keyword: "backup plugin for wordpress", relevance_tier: "core", priority: "high", source: ["related"] },
+        { keyword: "apb wordpress plugin", relevance_tier: "core", priority: "high", source: ["related"] },
+        { keyword: "free backup plugin wordpress", relevance_tier: "serp_native", on_seed_serp: true, priority: "high", source: ["serp_related"] }
+      ]
+    };
+    const ranked = {
+      items: [
+        { keyword: "wordpress backup plugins", rank_group: 4, url: "https://example.com/" },
+        { keyword: "acme pro wordpress plugin", rank_group: 1, url: "https://example.com/" }
+      ]
+    };
+    const out = applyCoverageToHandoff(handoff, ranked);
+    const forRow = out.sub_queries.find((r) => r.keyword === "backup plugin for wordpress");
+    const aliasRow = out.sub_queries.find((r) => r.keyword === "apb wordpress plugin");
+    const freeRow = out.sub_queries.find((r) => r.keyword === "free backup plugin wordpress");
+    return (
+      forRow?.status === "hub" &&
+      aliasRow?.status === "hub" &&
+      freeRow?.status === "gap"
+    );
+  },
+  detail: "stopword + brand_aliases match covered; free modifier does not inherit hub_serp_only"
+});
+
 let failed = 0;
 for (const check of checks) {
   const pass = check.pass();

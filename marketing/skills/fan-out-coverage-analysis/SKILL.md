@@ -5,7 +5,7 @@ description: >
   Use when analyzing fan-out coverage, sub-query coverage, topic coverage gaps,
   or keyword-only SERP fan-out without a domain. Simulates AI query fan-out and
   optional domain coverage checks for a keyword.
-version: 2.12.0
+version: 2.13.0
 ---
 
 # Fan-Out Coverage Analysis
@@ -99,14 +99,14 @@ Store chosen lane in `inputs.intent_lane` when provided.
 
 ### Step 1 — Expand sub-queries
 
-**Expansion policy (v2.9):**
+**Expansion policy (v2.13):**
 
 | Source | When |
 |--------|------|
 | SERP seed (Step 0) | Always |
 | `related_keywords` | Always |
-| `keyword_suggestions` | **Skip** when post-merge SERP + related count ≥ 15 **or** `inputs.intent_lane === tool_discovery` |
-| `keyword_ideas` | When `serp_result_count` &lt; 200 **and** related yield &lt; 10 (thin SERP category fan-out) |
+| `keyword_suggestions` | **Skip** only when post-merge SERP + related count ≥ 15 (even on `tool_discovery`, run suggestions when SERP + related &lt; 15 so thin seeds stay anchored to seed terms) |
+| `keyword_ideas` | Last resort only — when `serp_result_count` &lt; 200 **and** combined related + suggestions yield &lt; 10 |
 
 Note skipped suggestions or ideas path in `limitations[]`.
 
@@ -244,6 +244,14 @@ Emit `mode: "keyword_only"`, `handoff_version: "1.2"`, `skill`, `skill_version`.
 - Fan-out approximates AI decomposition; not a literal trace.
 - Credits: `REFERENCE.md`.
 - **Maintainers:** after substantive changes, run `node scripts/verify-all.mjs` (S1–S12, G/R, LP1–LP30, CL1–CL13, SC1–SC4, NR1, EP1–EP5, C1–C22, DR1–DR9, AG1–AG4, PR1–PR7, PA1–PA8, I1–I9, XP1–XP4). Re-run live SERP on mixed-intent golden seeds quarterly.
+
+### v2.13.0 — Fuzzy coverage, cluster-before-cap, generic-head gate, and CLI polish
+
+- **Normalized coverage matching (built on PR #3)** — `keywordMatchKey()` strips stopwords, singularizes trailing `s`/`-ies`, and supports user-supplied `inputs.brand_aliases`, recording `matched_keyword` on fallback matches; `hub_serp_only` tightened to seed synonyms and non-modifier branded `serp_related` (`C23–C27`, `R6`).
+- **Cluster-before-cap & plural cluster merge** — `normalize-fanout.mjs` collapses intent clusters before the 30-row slice (`PA10`); `intent-clusters.mjs` singularizes tokens so plurals merge into `seed_synonym`.
+- **Generic-head-only gate & expansion policy** — rejects 3+ token candidates overlapping only generic platform/type tokens (`wordpress`, `plugin`, etc.) with zero topic overlap across Labs and off-topic PAAs (`PA9`); `keyword_suggestions` no longer skipped on `tool_discovery` when SERP + related < 15.
+- **Priority calibration** — median-calibrated volume cutoff for `core` rows in `single` and `mixed` modes, `facet_drift` kept out of `high` (`PR8`), brand-aware pricing PAAs preserved, and tighter marketplace listicle boost.
+- **CLI & guardrails** — broken-SERP guard (`google.com` / `/goto` / empty organic, `I10–I11`), `--intent <file>` wired into `ingest-mcp-export.mjs`, and `--write-reports` defaults to `--output`'s directory.
 
 ### v2.12.0 — Battle-test remediation (Shopify / Allrecipes / HubSpot / Crunchbase / Wikipedia / Notion)
 

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assignClusters } from "./intent-clusters.mjs";
-import { assignPriority, buildPrioritySubQueries } from "./apply-priority.mjs";
+import { assignPriority, applyPriorityPipeline, buildPrioritySubQueries } from "./apply-priority.mjs";
 import { normalizeFanoutItems } from "./normalize-fanout.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -170,6 +170,29 @@ checks.push(
       return marketIdx >= 0 && paaIdx >= 0 && marketIdx < paaIdx;
     },
     detail: "marketplace listicle ranks before PAA when competitor domains on SERP"
+  },
+  {
+    id: "PR8",
+    pass: () => {
+      const rows = [
+        { keyword: "best backup plugin wordpress", search_volume: 140, relevance_tier: "serp_native", dimension: "core_variant", intent_lane: "tool_discovery", on_seed_serp: true, sources: ["serp_related"] },
+        { keyword: "backup plugin wordpress", search_volume: 880, relevance_tier: "core", dimension: "core_variant", intent_lane: "tool_discovery", on_seed_serp: false, sources: ["related"] },
+        { keyword: "backup plugin wordpress cloud", search_volume: 300, relevance_tier: "core", dimension: "core_variant", intent_lane: "tool_discovery", on_seed_serp: false, sources: ["related"] },
+        { keyword: "backup plugin wordpress schedule", search_volume: 120, relevance_tier: "core", dimension: "core_variant", intent_lane: "tool_discovery", on_seed_serp: false, sources: ["related"] },
+        { keyword: "backup plugin wordpress multisite", search_volume: 70, relevance_tier: "core", dimension: "core_variant", intent_lane: "tool_discovery", on_seed_serp: false, sources: ["related"] },
+        { keyword: "backup plugin wordpress migration", search_volume: 60, relevance_tier: "core", dimension: "core_variant", intent_lane: "tool_discovery", on_seed_serp: false, sources: ["related"] },
+        { keyword: "free backup plugin wordpress", search_volume: 200, relevance_tier: "facet_drift", dimension: "facet_drift", intent_lane: "tool_discovery", on_seed_serp: false, sources: ["related"] }
+      ];
+      const { sub_queries } = applyPriorityPipeline(rows, {
+        intentSplit: "single",
+        lane: "tool_discovery",
+        seed: "backup plugin wordpress"
+      });
+      const highCount = sub_queries.filter((r) => r.priority === "high").length;
+      const freeRow = sub_queries.find((r) => r.keyword === "free backup plugin wordpress");
+      return highCount < sub_queries.length && freeRow?.priority !== "high";
+    },
+    detail: "single-intent commercial SERP calibrates high priority and keeps facet_drift out of high"
   }
 );
 

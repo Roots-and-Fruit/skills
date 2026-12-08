@@ -15,6 +15,7 @@ import fs from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { assignClusters } from "./intent-clusters.mjs";
+import { singularToken } from "./fanout-shared.mjs";
 import {
   hasCommercialModifierDrift,
   isHealthAdjacentPaa,
@@ -23,6 +24,10 @@ import {
 
 const STOPWORDS = new Set([
   "a", "an", "the", "for", "to", "on", "in", "with", "and", "or", "of", "is", "at", "by"
+]);
+
+const GENERIC_HEAD_TOKENS = new Set([
+  "wordpress", "wp", "plugin", "tool", "software", "app", "platform", "website", "site"
 ]);
 
 const FACET_TOKENS = new Set([
@@ -108,13 +113,38 @@ function isFacetDrift(keyword, seedTokens, options = {}) {
 }
 
 function tokenOverlapCount(keyword, seedTokens) {
-  const kwSet = new Set(salientTokens(keyword));
-  return seedTokens.filter((t) => kwSet.has(t)).length;
+  const kwSet = new Set(salientTokens(keyword).map(singularToken));
+  const singularSeed = seedTokens.map(singularToken);
+  return singularSeed.filter((t) => kwSet.has(t)).length;
+}
+
+/**
+ * Returns the count of matched generic head tokens when a 3+ token seed has both generic
+ * head tokens (e.g. wordpress, plugin) and topic tokens (e.g. membership), and the
+ * candidate overlaps ONLY generic head tokens with zero topic-token overlap.
+ * Returns 0 when not generic-head-only.
+ */
+export function genericHeadOnlyOverlapCount(keyword, seedTokens) {
+  const singularSeed = [...new Set(seedTokens.map(singularToken))];
+  if (singularSeed.length < 3) {
+    return 0;
+  }
+  const topicTokens = singularSeed.filter((t) => !GENERIC_HEAD_TOKENS.has(t));
+  if (topicTokens.length === 0) {
+    return 0;
+  }
+  const kwSet = new Set(salientTokens(keyword).map(singularToken));
+  const matched = singularSeed.filter((t) => kwSet.has(t));
+  if (matched.length === 0) {
+    return 0;
+  }
+  return matched.every((t) => GENERIC_HEAD_TOKENS.has(t)) ? matched.length : 0;
 }
 
 /** REFERENCE unified gate — zero overlap always rejects (incl. serp_related brands). */
 export function passesRelevanceGate(keyword, seedTokens, source, options = {}) {
   const chosenLane = options.chosenLane ?? null;
+  const genericOnlyCount = genericHeadOnlyOverlapCount(keyword, seedTokens);
 
   if (source === "serp_paa") {
     if (isPlatformMetaPaa(keyword)) {
@@ -123,11 +153,21 @@ export function passesRelevanceGate(keyword, seedTokens, source, options = {}) {
     if (chosenLane === "primary_topic" && isHealthAdjacentPaa(keyword, seedTokens)) {
       return false;
     }
+    if (genericOnlyCount === 1) {
+      return false;
+    }
+    if (genericOnlyCount >= 2 && chosenLane === "tool_discovery" && !/^how to\b/i.test(keyword.trim())) {
+      return false;
+    }
     return true;
   }
 
   const overlap = tokenOverlapCount(keyword, seedTokens);
   if (overlap === 0) {
+    return false;
+  }
+
+  if (genericOnlyCount > 0 && !isFacetDrift(keyword, seedTokens)) {
     return false;
   }
 
@@ -406,11 +446,53 @@ export async function normalizeFanoutItems(items, seed, lane = null, intentSplit
       return row;
     });
 
-  const collapsed = collapseSuggestionPermutations(mapped, seedTokens)
-    .sort((a, b) => b.priority_score - a.priority_score)
-    .slice(0, 30);
+/**
+ * Collapse intent clusters before the 30-row cap so word-order variants of 2-3 phrases
+ * cannot starve distinct sub-topics. Keeps the best row per cluster first, then fills
+ * remaining budget (up to 30) with highest-priority aliases if fewer than 30 clusters exist.
+ */
+function selectTopRowsByCluster(rows, seed, limit = 30) {
+  const clustered = assignClusters(rows, seed);
+  const byCluster = new Map();
+  for (const row of clustered) {
+    const id = row.intent_cluster_id;
+    if (!byCluster.has(id)) {
+      byCluster.set(id, []);
+    }
+    byCluster.get(id).push(row);
+  }
 
-  return assignClusters(collapsed, seed);
+  const primaries = [];
+  const aliases = [];
+
+  for (const clusterRows of byCluster.values()) {
+    const sorted = [...clusterRows].sort((a, b) => {
+      if (Boolean(b.on_seed_serp) !== Boolean(a.on_seed_serp)) {
+        return Number(Boolean(b.on_seed_serp)) - Number(Boolean(a.on_seed_serp));
+      }
+      if (b.priority_score !== a.priority_score) {
+        return b.priority_score - a.priority_score;
+      }
+      return (b.search_volume ?? 0) - (a.search_volume ?? 0);
+    });
+    primaries.push(sorted[0]);
+    for (let i = 1; i < sorted.length; i += 1) {
+      aliases.push(sorted[i]);
+    }
+  }
+
+  primaries.sort((a, b) => b.priority_score - a.priority_score);
+  if (primaries.length >= limit) {
+    return assignClusters(primaries.slice(0, limit), seed);
+  }
+
+  aliases.sort((a, b) => b.priority_score - a.priority_score);
+  const combined = [...primaries, ...aliases.slice(0, limit - primaries.length)];
+  return assignClusters(combined, seed);
+}
+
+  const collapsed = collapseSuggestionPermutations(mapped, seedTokens);
+  return selectTopRowsByCluster(collapsed, seed, 30);
 }
 
 async function main() {

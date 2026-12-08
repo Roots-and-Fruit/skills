@@ -124,14 +124,14 @@ export function buildRankIndex(rows, keyFn = (keyword) => keyword) {
 }
 
 /**
- * Exact keyword first; then the same words in any order or plural form.
+ * Exact keyword first; then the same words in any order, stopword, plural, or brand-alias form.
  */
-export function findRankMatch(keyword, rankIndex, looseRankIndex) {
+export function findRankMatch(keyword, rankIndex, looseRankIndex, options = {}) {
   const exact = rankIndex.get(normalizeKeyword(keyword));
   if (exact) {
     return exact;
   }
-  return looseRankIndex?.get(keywordMatchKey(keyword)) ?? null;
+  return looseRankIndex?.get(keywordMatchKey(keyword, options)) ?? null;
 }
 
 function keywordsMatch(a, b) {
@@ -149,8 +149,30 @@ function isSeedMatch(keyword, seed) {
   if (kw === seedNorm) {
     return true;
   }
-  return kw.includes(seedNorm) || seedNorm.includes(kw);
+  return keywordMatchKey(kw) === keywordMatchKey(seedNorm);
 }
+
+const INTENT_SHIFT_MODIFIERS = new Set([
+  "free",
+  "best",
+  "top",
+  "reddit",
+  "github",
+  "download",
+  "payment",
+  "gateway",
+  "pricing",
+  "cost",
+  "vs",
+  "alternative",
+  "alternatives",
+  "review",
+  "reviews",
+  "tutorial",
+  "guide",
+  "example",
+  "examples"
+]);
 
 const SEED_STOP_TOKENS = new Set([
   "go",
@@ -192,7 +214,15 @@ export function isBrandedSeedRelated(row, seed) {
   if (tokens.length === 0) {
     return false;
   }
-  return tokens.some((token) => kw.includes(token));
+  if (!tokens.every((token) => kw.includes(token))) {
+    return false;
+  }
+  const seedSet = new Set(salientTokens(seed));
+  const extras = salientTokens(row.keyword).filter((t) => !seedSet.has(t));
+  if (extras.some((t) => INTENT_SHIFT_MODIFIERS.has(t))) {
+    return false;
+  }
+  return true;
 }
 
 export function isEncyclopediaProfile(handoff) {
@@ -340,7 +370,12 @@ function buildCoverageStory(summary, serpContext, seed) {
     return `${clusterPct}% of intent clusters covered (${clusterCovered ?? 0}/${clusterCount ?? 0}); Labs row index ${labsPct}% on fan-out terms.`;
   }
   if (clusterPct != null && clusterPct < 70) {
-    return `${clusterPct}% of intent clusters covered — prioritize PAA and SERP-native gaps for "${seed}".`;
+    const hasSerpFanout =
+      (serpContext?.people_also_ask?.length ?? 0) > 0 ||
+      (serpContext?.related_searches?.length ?? 0) > 0;
+    return hasSerpFanout
+      ? `${clusterPct}% of intent clusters covered — prioritize PAA and SERP-native gaps for "${seed}".`
+      : `${clusterPct}% of intent clusters covered — prioritize high-priority gaps for "${seed}".`;
   }
   if (labsPct < 70 && labsPct > 0) {
     return "Partial Labs index on fan-out terms — use live SERP context when cluster coverage is higher.";
@@ -368,9 +403,11 @@ export function applyCoverageToHandoff(handoff, rankedData) {
   const anchorUrl = handoff.inputs?.anchor_url ?? null;
   const anchorNorm = normalizeUrl(anchorUrl);
   const anchorRank = handoff.serp_context?.anchor_serp_rank ?? null;
+  const brandAliases = handoff.inputs?.brand_aliases ?? [];
+  const matchOptions = { brandAliases };
   const rankedRows = parseRankedRows(rankedData);
   const rankIndex = buildRankIndex(rankedRows);
-  const looseRankIndex = buildRankIndex(rankedRows, keywordMatchKey);
+  const looseRankIndex = buildRankIndex(rankedRows, (kw) => keywordMatchKey(kw, matchOptions));
   const encyclopedia = isEncyclopediaProfile(handoff);
 
   let hubCount = 0;
@@ -381,7 +418,7 @@ export function applyCoverageToHandoff(handoff, rankedData) {
 
   const subQueries = (handoff.sub_queries ?? []).map((row) => {
     const next = { ...row };
-    const match = findRankMatch(row.keyword, rankIndex, looseRankIndex);
+    const match = findRankMatch(row.keyword, rankIndex, looseRankIndex, matchOptions);
 
     if (match?.url) {
       const urlNorm = normalizeUrl(match.url);

@@ -97,8 +97,29 @@ export function isHustleCostPaa(keyword) {
   );
 }
 
+function mentionsTargetBrand(keyword, context = {}) {
+  const kw = String(keyword ?? "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  const kwCompact = kw.replace(/\s+/g, "");
+  const domain = String(context.domain ?? "").toLowerCase().replace(/^www\./, "");
+  const domainStem = domain.split(".")[0] ?? "";
+  if (domainStem.length >= 5 && kwCompact.includes(domainStem.replace(/s/g, "")) || (domainStem.length >= 5 && kwCompact.includes(domainStem))) {
+    return true;
+  }
+  const aliases = Array.isArray(context.brandAliases) ? context.brandAliases : [];
+  for (const alias of aliases) {
+    const clean = String(alias ?? "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").trim();
+    if (clean.length >= 3 && kw.includes(clean)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Pricing-adjacent methodology PAAs (not product pricing pages). */
-export function isPricingAdjacentPaa(keyword) {
+export function isPricingAdjacentPaa(keyword, context = {}) {
+  if (mentionsTargetBrand(keyword, context)) {
+    return false;
+  }
   const kw = String(keyword ?? "").toLowerCase();
   return (
     /\bhow much is\b/.test(kw) ||
@@ -111,7 +132,7 @@ export function isPricingAdjacentPaa(keyword) {
 /**
  * PAAs to demote or reject off-lane — SSOT for priority + write-next.
  * @param {string} keyword
- * @param {{ seed?: string, seedTokens?: string[], chosenLane?: string | null }} [context]
+ * @param {{ seed?: string, seedTokens?: string[], chosenLane?: string | null, domain?: string | null, brandAliases?: string[] }} [context]
  */
 export function isOffTopicDemotablePaa(keyword, context = {}) {
   if (isCareerMethodologyPaa(keyword)) {
@@ -124,7 +145,7 @@ export function isOffTopicDemotablePaa(keyword, context = {}) {
   if (isHustleCostPaa(keyword)) {
     return true;
   }
-  if (isPricingAdjacentPaa(keyword)) {
+  if (isPricingAdjacentPaa(keyword, context)) {
     return true;
   }
   return false;
@@ -195,7 +216,7 @@ export function hasCommercialModifierDrift(keyword, seedTokens) {
 export function isMarketplaceListicleKeyword(keyword) {
   const kw = String(keyword ?? "").toLowerCase();
   return (
-    /\b(templates|marketplace|alternatives|best .+ for)\b/.test(kw) ||
+    /\b(templates|marketplace|alternatives|comparison|vs)\b/.test(kw) ||
     /\b(etsy|gumroad|canva)\b/.test(kw)
   );
 }

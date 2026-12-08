@@ -111,13 +111,35 @@ function rowExtras(row, seed) {
   return salientTokens(row.keyword).filter((token) => !seedTokenSet.has(token));
 }
 
-function assignPriorityMixed(row, chosenLane, seed = "") {
+function computeCoreVolumeCutoff(rows) {
+  const vols = rows
+    .filter((row) => row.relevance_tier === "core")
+    .map((row) => Number(row.search_volume ?? 0))
+    .filter((v) => v > 0)
+    .sort((a, b) => a - b);
+
+  if (vols.length < 4) {
+    return 50;
+  }
+  const median = vols[Math.floor(vols.length / 2)];
+  return Math.max(50, median);
+}
+
+function assignPriorityMixed(row, chosenLane, seed = "", context = {}) {
   const volume = Number(row.search_volume ?? 0);
   const tier = row.relevance_tier;
   const onSerp = Boolean(row.on_seed_serp);
   const isQuestion = row.dimension === "question" || rowSources(row).includes("serp_paa");
 
-  if (isQuestion && isOffTopicDemotablePaa(row.keyword, { chosenLane, seedTokens: salientTokens(seed) })) {
+  if (
+    isQuestion &&
+    isOffTopicDemotablePaa(row.keyword, {
+      chosenLane,
+      seedTokens: salientTokens(seed),
+      domain: context.domain ?? null,
+      brandAliases: context.brandAliases ?? []
+    })
+  ) {
     return "medium";
   }
 
@@ -146,6 +168,9 @@ function assignPriorityMixed(row, chosenLane, seed = "") {
       return "medium";
     }
     if (laneMatches(row, chosenLane)) {
+      if (context.highVolumeCutoff != null && volume < context.highVolumeCutoff) {
+        return "medium";
+      }
       return "high";
     }
     return "medium";
@@ -154,28 +179,54 @@ function assignPriorityMixed(row, chosenLane, seed = "") {
   return "low";
 }
 
-function assignPrioritySingle(row) {
+function assignPrioritySingle(row, chosenLane = null, seed = "", context = {}) {
   const volume = Number(row.search_volume ?? 0);
   const tier = row.relevance_tier;
+  const isQuestion = row.dimension === "question" || rowSources(row).includes("serp_paa");
+
+  if (
+    isQuestion &&
+    isOffTopicDemotablePaa(row.keyword, {
+      chosenLane,
+      seedTokens: salientTokens(seed),
+      domain: context.domain ?? null,
+      brandAliases: context.brandAliases ?? []
+    })
+  ) {
+    return "medium";
+  }
+
+  if (tier === "adjacent") {
+    return "low";
+  }
+
+  if (tier === "facet_drift") {
+    return volume >= 50 ? "medium" : "low";
+  }
 
   if (isSuggestionOnlyPermutation(row)) {
     return "medium";
   }
 
-  if (tier === "serp_native" || volume >= 50) {
+  if (tier === "serp_native") {
     return "high";
   }
-  if (tier === "core" || volume >= 10 || row.dimension === "question") {
+
+  const highCutoff = context.highVolumeCutoff ?? 50;
+  if (tier === "core" && volume >= highCutoff) {
+    return "high";
+  }
+  if (tier === "core" || volume >= 10 || isQuestion) {
     return "medium";
   }
   return "low";
 }
 
-function assignPriority(row, intentSplit, chosenLane, seed = "") {
+function assignPriority(row, intentSplit, chosenLane, seed = "", context = {}) {
   if (intentSplit === "mixed") {
-    return assignPriorityMixed(row, chosenLane, seed);
+    return assignPriorityMixed(row, chosenLane, seed, context);
   }
-  return assignPrioritySingle(row);
+  return assignPrioritySingle(row, chosenLane, seed, context);
 }
 
 function noPaaPriorityRank(row, seed, lane) {
@@ -266,7 +317,12 @@ export function buildPrioritySubQueries(rows, options = {}) {
       return tierOrder(a, b);
     });
 
-  const paaCtx = { chosenLane: intentLane, seedTokens: salientTokens(seed) };
+  const paaCtx = {
+    chosenLane: intentLane,
+    seedTokens: salientTokens(seed),
+    domain: options.domain ?? serpContext?.user_domain ?? null,
+    brandAliases: options.brandAliases ?? []
+  };
   const paaCommercial = paaReserved.filter((row) => !isOffTopicDemotablePaa(row.keyword, paaCtx));
   const paaDemoted = paaReserved.filter((row) => isOffTopicDemotablePaa(row.keyword, paaCtx));
   const paaKeys = new Set(paaReserved.map((row) => row.keyword.toLowerCase()));
@@ -377,19 +433,33 @@ export function applyPriorityPipeline(rows, options = {}) {
     lane = null,
     seed = "",
     intents = {},
-    serpContext = {}
+    serpContext = {},
+    domain = null,
+    brandAliases = []
   } = options;
+
+  const highVolumeCutoff = computeCoreVolumeCutoff(rows);
+  const priorityContext = {
+    highVolumeCutoff,
+    domain: domain ?? serpContext?.user_domain ?? null,
+    brandAliases
+  };
 
   const enriched = rows.map((row) => ({
     ...row,
-    priority: assignPriority(row, intentSplit, lane, seed)
+    priority: assignPriority(row, intentSplit, lane, seed, priorityContext)
   }));
 
   const sub_queries = enriched.map((row) => toHandoffRow(row, intents));
   const priority_sub_queries = buildPrioritySubQueries(enriched, {
     seed,
     intentLane: lane,
-    serpContext
+    serpContext: {
+      ...serpContext,
+      user_domain: domain ?? serpContext?.user_domain ?? "example.com"
+    },
+    domain: priorityContext.domain,
+    brandAliases
   });
 
   return { sub_queries, priority_sub_queries };

@@ -1,9 +1,9 @@
 /**
  * Intent cluster assignment — one canonical row per cluster for coverage/gaps SSOT.
  */
-import { salientTokens, isSeedTokenPermutation } from "./normalize-fanout.mjs";
+import { salientTokens, isSeedTokenPermutation, permutationTokens } from "./normalize-fanout.mjs";
 import { normalizeSeedExtras, CLUSTER_MODIFIER_TOKENS } from "./fanout-modifiers.mjs";
-import { COVERED_STATUSES, normalizeKeyword, rowSources } from "./fanout-shared.mjs";
+import { COVERED_STATUSES, normalizeKeyword, rowSources, singularToken } from "./fanout-shared.mjs";
 
 function clusterSlug(text) {
   return String(text ?? "")
@@ -35,14 +35,24 @@ export function clusterIntentKey(row, seed) {
     return `serp_paa:${clusterSlug(row.keyword)}`;
   }
 
-  const kwTokens = salientTokens(row.keyword);
-  const seedTokens = salientTokens(seed);
+  const kwPermTokens = permutationTokens(row.keyword).map(singularToken);
+  const seedPermTokens = permutationTokens(seed).map(singularToken);
+  if (
+    seedPermTokens.length > 0 &&
+    kwPermTokens.length === seedPermTokens.length &&
+    kwPermTokens.slice().sort().join(" ") === seedPermTokens.slice().sort().join(" ")
+  ) {
+    return "seed_synonym";
+  }
+
+  const kwTokens = salientTokens(row.keyword).map(singularToken);
+  const seedTokens = salientTokens(seed).map(singularToken);
   const seedSet = new Set(seedTokens);
   const overlap = kwTokens.filter((token) => seedSet.has(token)).length;
   const minOverlap = seedOverlapMin(seedTokens);
 
   if (overlap >= minOverlap && seedTokens.length > 0) {
-    const extras = kwTokens.filter((token) => !seedSet.has(token)).sort();
+    const extras = [...new Set(kwTokens.filter((token) => !seedSet.has(token)))].sort();
     if (extras.length === 0) {
       return `intent_sig:${clusterSlug(kwTokens.slice().sort().join("|"))}`;
     }
