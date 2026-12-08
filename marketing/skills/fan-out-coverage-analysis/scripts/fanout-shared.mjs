@@ -19,6 +19,27 @@ export function normalizeKeyword(keyword) {
     .replace(/\s+/g, " ");
 }
 
+function singularToken(token) {
+  if (token.length > 3 && token.endsWith("s") && !/(ss|us|is)$/.test(token)) {
+    return token.slice(0, -1);
+  }
+  return token;
+}
+
+/**
+ * Order- and plural-insensitive key: "membership plugins wordpress" and
+ * "wordpress membership plugin" share one key.
+ */
+export function keywordMatchKey(keyword) {
+  return normalizeKeyword(keyword)
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(singularToken)
+    .sort()
+    .join(" ");
+}
+
 export function isSuggestionOnlyPermutation(row) {
   if (row.dimension !== "core_variant" || row.on_seed_serp) {
     return false;

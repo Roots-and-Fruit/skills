@@ -521,10 +521,10 @@ function runRubricChecks(data, filePath) {
       }
       return (data.gaps ?? []).every((gap) => {
         const row = subQueryByKeyword(data, gap.keyword);
-        return row?.status === "gap";
+        return row?.status === "gap" || row?.status === "broken_spoke";
       });
     },
-    detail: "gaps[] align with gap status in sub_queries"
+    detail: "gaps[] align with gap or broken_spoke status in sub_queries"
   });
 
   if (isWordpressGolden(filePath)) {

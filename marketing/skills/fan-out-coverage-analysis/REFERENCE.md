@@ -490,7 +490,7 @@ Pass `--intent-out` to produce the JSON map for `apply-priority.mjs --intent-fil
 node scripts/apply-coverage.mjs handoff-partial.json ranked.json -o handoff.json
 ```
 
-Maps `ranked_keywords` export to `status`, `covering_url`, `rank_group`, `coverage_summary`, `gaps[]`, and `hub_spoke_map[]`. Sets `hub_serp_only` for seed matches and branded `on_seed_serp` + `serp_related` rows when `anchor_serp_rank` is known. `gaps[]` shortlist: all **high** rows first, then medium (cap 12).
+Maps `ranked_keywords` export to `status`, `covering_url`, `rank_group`, `coverage_summary`, `gaps[]`, and `hub_spoke_map[]`. Matching tries the exact keyword first, then the same words in any order or plural form (`keywordMatchKey()`), so `membership plugins wordpress` in Labs covers the `wordpress membership plugin` sub-query; the Labs wording is recorded as `matched_keyword` on the row. Sets `hub_serp_only` for seed matches and branded `on_seed_serp` + `serp_related` rows when `anchor_serp_rank` is known. `gaps[]` shortlist: all **high** rows first, then medium (cap 12).
 
 ## run-fanout.mjs
 
